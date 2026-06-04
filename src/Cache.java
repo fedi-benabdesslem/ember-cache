@@ -11,7 +11,7 @@ final class Cache {
     private final long limit;
     private final Map<String, Item> items = new HashMap<>();
     private final NavigableSet<Item> victims;
-    private long used, sequence, hits, misses, evictions;
+    private long expired, used, sequence, hits, misses, evictions;
 
     Cache(long limit, String policy) {
         if (limit < 1) throw new IllegalArgumentException("invalid byte limit");
@@ -25,6 +25,7 @@ final class Cache {
     }
 
     synchronized void put(String key, String value, long deadline) {
+        purge();
         Item next = new Item(key, value, deadline, 1, ++sequence);
         long size = next.bytes();
         if (size > limit) throw new IllegalArgumentException("entry too large");
@@ -36,9 +37,11 @@ final class Cache {
         items.put(key, next);
         victims.add(next);
         used += size;
+        schedule(next);
     }
 
     synchronized String get(String key) {
+        purge();
         Item old = items.get(key);
         if (old == null) {
             misses++;
@@ -64,7 +67,50 @@ final class Cache {
     }
 
     synchronized String info() {
+        purge();
         return "keys=" + items.size() + " bytes=" + used + " hits=" + hits
-                + " misses=" + misses + " evicted=" + evictions;
+                + " expired=" + expired + " misses=" + misses + " evicted=" + evictions;
+    }
+
+    private record Timer(String key, long deadline) {}
+    private final PriorityQueue<Timer> timers = new PriorityQueue<>(Comparator.comparingLong(Timer::deadline));
+
+    private void schedule(Item item) {
+        if (item.deadline() > 0) timers.add(new Timer(item.key(), item.deadline()));
+        if (timers.size() > 2L * items.size() + 256) {
+            timers.clear();
+            for (Item entry : items.values()) {
+                if (entry.deadline() > 0) timers.add(new Timer(entry.key(), entry.deadline()));
+            }
+        }
+    }
+
+    synchronized void purge() {
+        long now = System.currentTimeMillis();
+        while (!timers.isEmpty() && timers.peek().deadline() <= now) {
+            Timer timer = timers.remove();
+            Item item = items.get(timer.key());
+            if (item != null && item.deadline() == timer.deadline()) {
+                delete(timer.key());
+                expired++;
+            }
+        }
+    }
+
+    synchronized boolean expire(String key, long deadline) {
+        purge();
+        Item old = items.get(key);
+        if (old == null) return false;
+        Item next = new Item(key, old.value(), deadline, old.hits(), old.order());
+        replace(old, next);
+        schedule(next);
+        return true;
+    }
+
+    synchronized long ttl(String key) {
+        purge();
+        Item item = items.get(key);
+        if (item == null) return -2;
+        return item.deadline() == 0 ? -1 : Math.max(0, item.deadline() - System.currentTimeMillis());
     }
 }
