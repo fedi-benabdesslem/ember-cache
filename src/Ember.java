@@ -31,8 +31,21 @@ public class Ember {
         };
     }
 
-    public static void main(String[] args) {
-        Cache cache = new Cache(1048576, "lru");
-        new java.util.Scanner(System.in).forEachRemaining(line -> System.out.println(command(cache, line)));
+    static String execute(Cache cache, String line) {
+        String[] fields = line.split(" ", 3);
+        String op = fields[0].toUpperCase(Locale.ROOT);
+        if (!op.equals("INFO") && (fields.length < 2 || fields[1].isBlank() || fields[1].length() > 256))
+            return "ERR invalid key";
+        try {
+            return command(cache, line);
+        } catch (IndexOutOfBoundsException | IllegalArgumentException e) {
+            return "ERR invalid arguments or size";
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        Cache cache = new Cache(Long.parseLong(System.getenv().getOrDefault("BYTES", "16777216")),
+                System.getenv().getOrDefault("POLICY", "lru"));
+        new Server(cache).run();
     }
 }
