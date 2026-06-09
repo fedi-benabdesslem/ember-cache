@@ -1,6 +1,7 @@
 import java.util.Locale;
 
 public class Ember {
+    private static final Snapshot snapshot = new Snapshot(java.nio.file.Path.of("data/cache.gz"));
     private static long deadline(String seconds) {
         long n = Long.parseLong(seconds);
         if (n < 1 || n > 315360000) throw new IllegalArgumentException("invalid ttl");
@@ -32,6 +33,15 @@ public class Ember {
     }
 
     static String execute(Cache cache, String line) {
+        if (line.equalsIgnoreCase("SAVE")) {
+            try {
+                snapshot.write(cache);
+                return "OK";
+            } catch (java.io.IOException e) {
+                System.err.println(e);
+                return "ERR snapshot failed";
+            }
+        }
         String[] fields = line.split(" ", 3);
         String op = fields[0].toUpperCase(Locale.ROOT);
         if (!op.equals("INFO") && (fields.length < 2 || fields[1].isBlank() || fields[1].length() > 256))
@@ -46,6 +56,17 @@ public class Ember {
     public static void main(String[] args) throws Exception {
         Cache cache = new Cache(Long.parseLong(System.getenv().getOrDefault("BYTES", "16777216")),
                 System.getenv().getOrDefault("POLICY", "lru"));
+        snapshot.load(cache);
+        Thread.startVirtualThread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    Thread.sleep(250);
+                    cache.purge();
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        });
         new Server(cache).run();
     }
 }

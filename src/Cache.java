@@ -113,4 +113,17 @@ final class Cache {
         if (item == null) return -2;
         return item.deadline() == 0 ? -1 : Math.max(0, item.deadline() - System.currentTimeMillis());
     }
+
+    synchronized List<Item> snapshot() {
+        purge();
+        return List.copyOf(victims);
+    }
+
+    synchronized void restore(Item item) {
+        if (item.deadline() != 0 && item.deadline() <= System.currentTimeMillis()) return;
+        if (item.bytes() > limit) return;
+        put(item.key(), item.value(), item.deadline());
+        Item added = items.get(item.key());
+        replace(added, new Item(item.key(), item.value(), item.deadline(), item.hits(), added.order()));
+    }
 }

@@ -2,3 +2,16 @@ out/
 data/
 .idea/
 *.iml
+
+AGENTS.md
+AGENTS.override.md
+CLAUDE.md
+GEMINI.md
+instructions.md
+*.instructions.md
+.github/copilot-instructions.md
+.codex/
+.agents/
+.claude/
+.cursor/
+.cursorrules
