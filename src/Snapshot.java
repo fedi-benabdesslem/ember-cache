@@ -44,7 +44,7 @@ final class Snapshot {
                 byte[] bytes = new byte[size];
                 in.readFully(bytes);
                 cache.restore(new Cache.Item(key, new String(bytes, StandardCharsets.UTF_8),
-                        in.readLong(), in.readLong(), 0));
+                        in.readLong(), in.readLong()));
             }
             if (in.read() != -1) throw new IOException("trailing snapshot data");
         }

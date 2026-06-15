@@ -2,7 +2,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 final class Cache {
-    record Item(String key, String value, long deadline, long hits, long order) {
+    record Item(String key, String value, long deadline, long hits) {
         long bytes() {
             return key.getBytes(StandardCharsets.UTF_8).length + value.getBytes(StandardCharsets.UTF_8).length;
         }
@@ -10,28 +10,23 @@ final class Cache {
 
     private final long limit;
     private final Map<String, Item> items = new HashMap<>();
-    private final NavigableSet<Item> victims;
-    private long expired, used, sequence, hits, misses, evictions;
+    private final Eviction victims;
+    private long expired, used, hits, misses, evictions;
 
     Cache(long limit, String policy) {
         if (limit < 1) throw new IllegalArgumentException("invalid byte limit");
         this.limit = limit;
-        Comparator<Item> recent = Comparator.comparingLong(Item::order);
-        victims = new TreeSet<>(switch (policy) {
-            case "lru" -> recent;
-            case "lfu" -> Comparator.comparingLong(Item::hits).thenComparing(recent);
-            default -> throw new IllegalArgumentException("expected lru or lfu");
-        });
+        victims = new Eviction(policy);
     }
 
     synchronized void put(String key, String value, long deadline) {
         purge();
-        Item next = new Item(key, value, deadline, 1, ++sequence);
+        Item next = new Item(key, value, deadline, 1);
         long size = next.bytes();
         if (size > limit) throw new IllegalArgumentException("entry too large");
         delete(key);
         while (used + size > limit) {
-            delete(victims.first().key());
+            delete(victims.first());
             evictions++;
         }
         items.put(key, next);
@@ -48,7 +43,7 @@ final class Cache {
             return null;
         }
         hits++;
-        replace(old, new Item(key, old.value(), old.deadline(), old.hits() + 1, ++sequence));
+        replace(old, new Item(key, old.value(), old.deadline(), old.hits() + 1));
         return old.value();
     }
 
@@ -101,8 +96,8 @@ final class Cache {
         purge();
         Item old = items.get(key);
         if (old == null) return false;
-        Item next = new Item(key, old.value(), deadline, old.hits(), old.order());
-        replace(old, next);
+        Item next = new Item(key, old.value(), deadline, old.hits());
+        items.put(key, next);
         schedule(next);
         return true;
     }
@@ -116,7 +111,7 @@ final class Cache {
 
     synchronized List<Item> snapshot() {
         purge();
-        return List.copyOf(victims);
+        return victims.ordered(items);
     }
 
     synchronized void restore(Item item) {
@@ -124,6 +119,6 @@ final class Cache {
         if (item.bytes() > limit) return;
         put(item.key(), item.value(), item.deadline());
         Item added = items.get(item.key());
-        replace(added, new Item(item.key(), item.value(), item.deadline(), item.hits(), added.order()));
+        replace(added, new Item(item.key(), item.value(), item.deadline(), item.hits()));
     }
 }
