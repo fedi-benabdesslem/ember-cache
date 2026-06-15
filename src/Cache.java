@@ -24,9 +24,9 @@ final class Cache {
         Item next = new Item(key, value, deadline, 1);
         long size = next.bytes();
         if (size > limit) throw new IllegalArgumentException("entry too large");
-        delete(key);
+        remove(key);
         while (used + size > limit) {
-            delete(victims.first());
+            remove(victims.first());
             evictions++;
         }
         items.put(key, next);
@@ -54,6 +54,11 @@ final class Cache {
     }
 
     synchronized boolean delete(String key) {
+        purge();
+        return remove(key);
+    }
+
+    private boolean remove(String key) {
         Item old = items.remove(key);
         if (old == null) return false;
         victims.remove(old);
@@ -86,7 +91,7 @@ final class Cache {
             Timer timer = timers.remove();
             Item item = items.get(timer.key());
             if (item != null && item.deadline() == timer.deadline()) {
-                delete(timer.key());
+                remove(timer.key());
                 expired++;
             }
         }

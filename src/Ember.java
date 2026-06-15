@@ -44,6 +44,9 @@ public class Ember {
         }
         String[] fields = line.split(" ", 3);
         String op = fields[0].toUpperCase(Locale.ROOT);
+        if (fields.length == 3 && (op.equals("GET") || op.equals("DEL") || op.equals("PTTL")))
+            return "ERR extra arguments";
+        if (op.equals("INFO") && fields.length != 1) return "ERR extra arguments";
         if (!op.equals("INFO") && (fields.length < 2 || fields[1].isBlank() || fields[1].length() > 256))
             return "ERR invalid key";
         try {
