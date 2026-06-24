@@ -59,17 +59,22 @@ public class Ember {
     public static void main(String[] args) throws Exception {
         Cache cache = new Cache(Long.parseLong(System.getenv().getOrDefault("BYTES", "16777216")),
                 System.getenv().getOrDefault("POLICY", "lru"));
-        snapshot.load(cache);
-        Thread.startVirtualThread(() -> {
+        try (var channel = snapshot.openLock(); var lock = channel.tryLock()) {
+            if (lock == null) throw new java.io.IOException("cache directory already in use");
+            snapshot.load(cache);
+            Thread.startVirtualThread(() -> sweep(cache));
+            new Server(cache).run();
+        }
+    }
+
+    private static void sweep(Cache cache) {
+        try {
             while (!Thread.currentThread().isInterrupted()) {
-                try {
-                    Thread.sleep(250);
-                    cache.purge();
-                } catch (InterruptedException e) {
-                    return;
-                }
+                Thread.sleep(250);
+                cache.purge();
             }
-        });
-        new Server(cache).run();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

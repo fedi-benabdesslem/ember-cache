@@ -1,6 +1,7 @@
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.nio.channels.FileChannel;
 import java.util.zip.*;
 
 final class Snapshot {
@@ -9,6 +10,11 @@ final class Snapshot {
 
     Snapshot(Path file) {
         this.file = file;
+    }
+
+    FileChannel openLock() throws IOException {
+        Files.createDirectories(file.getParent());
+        return FileChannel.open(file.resolveSibling("cache.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
     }
 
     synchronized void write(Cache cache) throws IOException {
@@ -27,6 +33,9 @@ final class Snapshot {
                 out.writeLong(item.deadline());
                 out.writeLong(item.hits());
             }
+        }
+        try (var channel = FileChannel.open(temp, StandardOpenOption.WRITE)) {
+            channel.force(true);
         }
         Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     }
