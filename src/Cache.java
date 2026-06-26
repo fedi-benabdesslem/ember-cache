@@ -9,11 +9,17 @@ final class Cache {
     }
 
     private final long limit;
+    private final java.util.function.LongSupplier clock;
     private final Map<String, Item> items = new HashMap<>();
     private final Eviction victims;
     private long expired, used, hits, misses, evictions;
 
     Cache(long limit, String policy) {
+        this(limit, policy, System::currentTimeMillis);
+    }
+
+    Cache(long limit, String policy, java.util.function.LongSupplier clock) {
+        this.clock = clock;
         if (limit < 1) throw new IllegalArgumentException("invalid byte limit");
         this.limit = limit;
         victims = new Eviction(policy);
@@ -86,7 +92,7 @@ final class Cache {
     }
 
     synchronized void purge() {
-        long now = System.currentTimeMillis();
+        long now = clock.getAsLong();
         while (!timers.isEmpty() && timers.peek().deadline() <= now) {
             Timer timer = timers.remove();
             Item item = items.get(timer.key());
@@ -111,7 +117,7 @@ final class Cache {
         purge();
         Item item = items.get(key);
         if (item == null) return -2;
-        return item.deadline() == 0 ? -1 : Math.max(0, item.deadline() - System.currentTimeMillis());
+        return item.deadline() == 0 ? -1 : Math.max(0, item.deadline() - clock.getAsLong());
     }
 
     synchronized List<Item> snapshot() {
@@ -120,7 +126,7 @@ final class Cache {
     }
 
     synchronized void restore(Item item) {
-        if (item.deadline() != 0 && item.deadline() <= System.currentTimeMillis()) return;
+        if (item.deadline() != 0 && item.deadline() <= clock.getAsLong()) return;
         if (item.bytes() > limit) return;
         put(item.key(), item.value(), item.deadline());
         Item added = items.get(item.key());
