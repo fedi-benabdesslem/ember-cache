@@ -15,6 +15,14 @@ public class Ember {
                 cache.put(args[1], args[2], 0);
                 yield "OK";
             }
+            case "ADD" -> {
+                String[] parts = args[2].split(" ", 2);
+                yield cache.conditional(args[1], null, parts[1], deadline(parts[0])) ? "1" : "0";
+            }
+            case "SWAP" -> {
+                String[] parts = args[2].split(" ", 3);
+                yield cache.conditional(args[1], parts[0], parts[2], deadline(parts[1])) ? "1" : "0";
+            }
             case "SETEX" -> {
                 String[] fields = args[2].split(" ", 2);
                 cache.put(args[1], fields[1], deadline(fields[0]));

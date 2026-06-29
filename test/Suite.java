@@ -103,6 +103,18 @@ public class Suite {
     }
 
     static void contention(String policy) throws Exception {
+        var fill = new Cache(2048, policy);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var claims = new ArrayList<Future<Boolean>>();
+            for (int i = 0; i < 64; i++)
+                claims.add(pool.submit(() -> Ember.execute(fill, "ADD a 60 token").equals("1")));
+            int winners = 0;
+            for (var f : claims) if (f.get()) winners++;
+            assert winners == 1;
+            assert Ember.execute(fill, "SWAP a old 10 stale").equals("0");
+            assert Ember.execute(fill, "SWAP a token 10 filled value").equals("1");
+            assert fill.get("a").equals("filled value");
+        }
         Cache cache = new Cache(2048, policy);
         cache.put("shared", "value", 0);
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {

@@ -5,6 +5,7 @@ import java.util.concurrent.*;
 
 final class Server {
     private final Cache cache;
+    private final String token = System.getenv().getOrDefault("EMBER_TOKEN", "");
     private final Semaphore slots = new Semaphore(256);
 
     Server(Cache cache) {
@@ -29,17 +30,32 @@ final class Server {
             socket.setSoTimeout(60000);
             socket.setTcpNoDelay(true);
             var input = new BufferedInputStream(socket.getInputStream());
-            var buffer = new ByteArrayOutputStream();
+            var output = new BufferedOutputStream(socket.getOutputStream());
+            var decoder = StandardCharsets.UTF_8.newDecoder();
+            var frame = java.nio.ByteBuffer.allocate(65536);
+            boolean authorized = token.isEmpty();
             for (int c; (c = input.read()) >= 0;) {
                 if (c == '\n') {
-                    String line = buffer.toString(StandardCharsets.UTF_8);
+                    frame.flip();
+                    String line = decoder.decode(frame).toString();
+                    frame.clear();
                     if (line.endsWith("\r")) line = line.substring(0, line.length() - 1);
-                    String result = Ember.execute(cache, line);
-                    socket.getOutputStream().write((result + "\n").getBytes(StandardCharsets.UTF_8));
-                    buffer.reset();
+                    if (line.indexOf('\r') >= 0 || line.indexOf(0) >= 0) return;
+                    String result;
+                    if (!authorized) {
+                        authorized = java.security.MessageDigest.isEqual(
+                                ("AUTH " + token).getBytes(StandardCharsets.UTF_8), line.getBytes(StandardCharsets.UTF_8));
+                        result = authorized ? "OK" : "ERR unauthorized";
+                    } else {
+                        result = Ember.execute(cache, line);
+                    }
+                    output.write(result.getBytes(StandardCharsets.UTF_8));
+                    output.write('\n');
+                    if (!authorized || input.available() == 0) output.flush();
+                    if (!authorized) return;
                 } else {
-                    if (buffer.size() >= 65536) return;
-                    buffer.write(c);
+                    if (!frame.hasRemaining()) return;
+                    frame.put((byte) c);
                 }
             }
         } catch (IOException ignored) {

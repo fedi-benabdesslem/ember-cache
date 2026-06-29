@@ -50,6 +50,14 @@ final class Cache {
         timers.add(next);
     }
 
+    synchronized boolean conditional(String key, String expected, String value, long deadline) {
+        purge();
+        var entry = items.get(key);
+        if (!Objects.equals(expected, entry == null ? null : entry.value)) return false;
+        insert(new Eviction.Entry(new Item(key, value, deadline, 1)));
+        return true;
+    }
+
     synchronized String get(String key) {
         purge();
         var entry = items.get(key);
