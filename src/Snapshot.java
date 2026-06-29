@@ -38,6 +38,9 @@ final class Snapshot {
             channel.force(true);
         }
         Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        try (var dir = FileChannel.open(file.getParent(), StandardOpenOption.READ)) {
+            dir.force(true);
+        }
     }
 
     void load(Cache cache) throws IOException {
@@ -46,16 +49,21 @@ final class Snapshot {
             if (in.readInt() != FORMAT) throw new IOException("snapshot format");
             int count = in.readInt();
             if (count < 0) throw new IOException("bad item count");
+            var entries = new java.util.ArrayList<Cache.Item>();
+            var keys = new java.util.HashSet<String>();
             for (int i = 0; i < count; i++) {
                 String key = in.readUTF();
                 int size = in.readInt();
                 if (size < 0 || size > 196608) throw new IOException("bad value length");
                 byte[] bytes = new byte[size];
                 in.readFully(bytes);
-                cache.restore(new Cache.Item(key, new String(bytes, StandardCharsets.UTF_8),
-                        in.readLong(), in.readLong()));
+                long deadline = in.readLong(), hits = in.readLong();
+                if (hits < 1 || deadline < 0 || !keys.add(key)) throw new IOException("invalid entry");
+                entries.add(new Cache.Item(key, new String(bytes, StandardCharsets.UTF_8),
+                        deadline, hits));
             }
             if (in.read() != -1) throw new IOException("trailing snapshot data");
+            cache.restore(entries);
         }
     }
 }

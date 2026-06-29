@@ -62,6 +62,13 @@ public class Suite {
                         && entry.hits() == expected.hits() && entry.deadline() == expected.deadline() : i;
             }
         }
+        cache = new Cache(100, policy, time::get, 2);
+        cache.put("k", "v", 0);
+        for (int t = 1; t <= 10000; t++) cache.expire("k", time.get()+t);
+        assert cache.info().contains("timers=1 ");
+        cache.delete("k");
+        assert cache.info().contains("timers=0 ");
+        cache = new Cache(32, policy);
         cache.put("x", "ok", 0);
         try {
             cache.put("x", "a".repeat(32), 0);

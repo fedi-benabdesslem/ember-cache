@@ -10,8 +10,10 @@ final class Cache {
 
     private final long limit;
     private final java.util.function.LongSupplier clock;
-    private final Map<String, Item> items = new HashMap<>();
+    private final Map<String, Eviction.Entry> items = new HashMap<>();
+    private final Deadlines timers = new Deadlines();
     private final Eviction victims;
+    private final int maxKeys;
     private long expired, used, hits, misses, evictions;
 
     Cache(long limit, String policy) {
@@ -19,44 +21,45 @@ final class Cache {
     }
 
     Cache(long limit, String policy, java.util.function.LongSupplier clock) {
+        this(limit, policy, clock, 250000);
+    }
+
+    Cache(long limit, String policy, java.util.function.LongSupplier clock, int maxKeys) {
+        if (limit < 1 || maxKeys < 1) throw new IllegalArgumentException("invalid capacity");
         this.clock = clock;
-        if (limit < 1) throw new IllegalArgumentException("invalid byte limit");
         this.limit = limit;
+        this.maxKeys = maxKeys;
         victims = new Eviction(policy);
     }
 
     synchronized void put(String key, String value, long deadline) {
         purge();
-        Item next = new Item(key, value, deadline, 1);
-        long size = next.bytes();
-        if (size > limit) throw new IllegalArgumentException("entry too large");
-        remove(key);
-        while (used + size > limit) {
+        insert(new Eviction.Entry(new Item(key, value, deadline, 1)));
+    }
+
+    private void insert(Eviction.Entry next) {
+        if (next.bytes > limit) throw new IllegalArgumentException("entry too large");
+        remove(next.key);
+        while (used > limit - next.bytes || items.size() >= maxKeys) {
             remove(victims.first());
             evictions++;
         }
-        items.put(key, next);
+        items.put(next.key, next);
         victims.add(next);
-        used += size;
-        schedule(next);
+        used += next.bytes;
+        timers.add(next);
     }
 
     synchronized String get(String key) {
         purge();
-        Item old = items.get(key);
-        if (old == null) {
+        var entry = items.get(key);
+        if (entry == null) {
             misses++;
             return null;
         }
         hits++;
-        replace(old, new Item(key, old.value(), old.deadline(), old.hits() + 1));
-        return old.value();
-    }
-
-    private void replace(Item old, Item next) {
-        victims.remove(old);
-        victims.add(next);
-        items.put(next.key(), next);
+        victims.hit(entry);
+        return entry.value;
     }
 
     synchronized boolean delete(String key) {
@@ -65,71 +68,59 @@ final class Cache {
     }
 
     private boolean remove(String key) {
-        Item old = items.remove(key);
+        var old = items.remove(key);
         if (old == null) return false;
         victims.remove(old);
-        used -= old.bytes();
+        timers.remove(old);
+        used -= old.bytes;
         return true;
     }
 
     synchronized String info() {
         purge();
-        return "keys=" + items.size() + " bytes=" + used + " hits=" + hits
+        return "keys=" + items.size() + " bytes=" + used + " hits=" + hits + " timers=" + timers.size()
                 + " expired=" + expired + " misses=" + misses + " evicted=" + evictions;
     }
 
-    private record Timer(String key, long deadline) {}
-    private final PriorityQueue<Timer> timers = new PriorityQueue<>(Comparator.comparingLong(Timer::deadline));
-
-    private void schedule(Item item) {
-        if (item.deadline() > 0) timers.add(new Timer(item.key(), item.deadline()));
-        if (timers.size() > 2L * items.size() + 256) {
-            timers.clear();
-            for (Item entry : items.values()) {
-                if (entry.deadline() > 0) timers.add(new Timer(entry.key(), entry.deadline()));
-            }
-        }
-    }
-
     synchronized void purge() {
+        if (timers.size() == 0) return;
         long now = clock.getAsLong();
-        while (!timers.isEmpty() && timers.peek().deadline() <= now) {
-            Timer timer = timers.remove();
-            Item item = items.get(timer.key());
-            if (item != null && item.deadline() == timer.deadline()) {
-                remove(timer.key());
-                expired++;
-            }
+        while (timers.first() != null && timers.first().deadline <= now) {
+            remove(timers.first().key);
+            expired++;
         }
     }
 
     synchronized boolean expire(String key, long deadline) {
         purge();
-        Item old = items.get(key);
-        if (old == null) return false;
-        Item next = new Item(key, old.value(), deadline, old.hits());
-        items.put(key, next);
-        schedule(next);
+        var e = items.get(key);
+        if (e == null) return false;
+        timers.remove(e);
+        e.deadline = deadline;
+        timers.add(e);
         return true;
     }
 
     synchronized long ttl(String key) {
         purge();
-        Item item = items.get(key);
+        var item = items.get(key);
         if (item == null) return -2;
-        return item.deadline() == 0 ? -1 : Math.max(0, item.deadline() - clock.getAsLong());
+        return item.deadline == 0 ? -1 : Math.max(0, item.deadline - clock.getAsLong());
     }
 
     synchronized List<Item> snapshot() {
         purge();
-        return victims.ordered(items);
+        return victims.ordered(items.size());
     }
 
-    synchronized void restore(Item item) {
-        if (item.deadline() != 0 && item.deadline() <= clock.getAsLong()) return;
-        if (item.bytes() > limit) return;
-        put(item.key(), item.value(), item.deadline());
-        Item added = items.get(item.key());
-        replace(added, new Item(item.key(), item.value(), item.deadline(), item.hits()));
+    synchronized void restore(List<Item> entries) {
+        if (!items.isEmpty()) throw new IllegalStateException("restore needs empty cache");
+        if (victims.lfu) entries.sort(Comparator.comparingLong(Item::hits));
+        long now = clock.getAsLong();
+        for (Item item : entries) {
+            if (item.deadline() != 0 && item.deadline() <= now) continue;
+            var e = new Eviction.Entry(item);
+            if (e.bytes <= limit) insert(e);
+        }
     }
 }

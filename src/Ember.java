@@ -58,7 +58,8 @@ public class Ember {
 
     public static void main(String[] args) throws Exception {
         Cache cache = new Cache(Long.parseLong(System.getenv().getOrDefault("BYTES", "16777216")),
-                System.getenv().getOrDefault("POLICY", "lru"));
+                System.getenv().getOrDefault("POLICY", "lru"), System::currentTimeMillis,
+                Integer.parseInt(System.getenv().getOrDefault("MAX_KEYS", "250000")));
         try (var channel = snapshot.openLock(); var lock = channel.tryLock()) {
             if (lock == null) throw new java.io.IOException("cache directory already in use");
             snapshot.load(cache);
