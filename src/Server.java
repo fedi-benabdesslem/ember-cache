@@ -51,7 +51,7 @@ final class Server {
                     }
                     output.write(result.getBytes(StandardCharsets.UTF_8));
                     output.write('\n');
-                    if (!authorized || input.available() == 0) output.flush();
+                    output.flush();
                     if (!authorized) return;
                 } else {
                     if (!frame.hasRemaining()) return;

@@ -13,3 +13,9 @@ bench: build
 test: build
 	javac --release 21 -Xlint:all -cp out -d out test/*.java
 	java -ea -cp out Suite
+	java -ea -cp out Wire
+
+.PHONY: stress
+SECONDS_RUN ?= 60
+stress: test
+	java -ea -cp out Wire $(SECONDS_RUN)
