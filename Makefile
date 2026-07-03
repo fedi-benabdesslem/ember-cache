@@ -8,6 +8,7 @@ run: build
 
 bench: build
 	java -cp out Bench
+	java -cp out Trace
 
 .PHONY: test
 test: build

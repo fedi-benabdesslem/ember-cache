@@ -29,7 +29,7 @@ final class Cache {
         this.clock = clock;
         this.limit = limit;
         this.maxKeys = maxKeys;
-        victims = new Eviction(policy);
+        victims = new Eviction(policy, limit, maxKeys);
     }
 
     synchronized void put(String key, String value, long deadline) {

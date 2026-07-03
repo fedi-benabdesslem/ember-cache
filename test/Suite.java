@@ -16,7 +16,29 @@ public class Suite {
             snapshots(policy);
             contention(policy);
         }
+        segments();
         System.out.println("cache checks passed");
+    }
+
+    static void segments() {
+        var cache = new Cache(8, "slru", () -> 100, 4);
+        for (String key : List.of("a", "b", "c", "d")) {
+            cache.put(key, "x", 0);
+            cache.get(key);
+        }
+        cache.put("e", "x", 0);
+        assert cache.get("a") == null;
+        for (int i = 0; i < 100; i++) cache.put("s", "x", 0);
+        var copy = new Cache(8, "slru", () -> 100, 4);
+        copy.restore(cache.snapshot());
+        for (var c : List.of(cache, copy)) {
+            c.put("t", "x", 0);
+            assert c.get("s") == null;
+            assert c.get("b").equals("x");
+            c.put("y", "1234567", 0);
+            assert c.get("y").equals("1234567");
+            assert c.snapshot().size() == 1;
+        }
     }
 
     static void model(String policy) {
