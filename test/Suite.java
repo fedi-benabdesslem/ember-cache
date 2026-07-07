@@ -112,13 +112,21 @@ public class Suite {
         Cache next = new Cache(100, policy, () -> 5);
         snapshot.load(next);
         assert next.get("é") == null && next.snapshot().getFirst().hits() == 2;
+        try {
+            snapshot.load(new Cache(1, policy));
+            throw new AssertionError("restore above budget");
+        } catch (IOException expected) {
+            assert Files.exists(file);
+        }
         byte[] bytes = Files.readAllBytes(file);
         bytes[bytes.length - 5] ^= 1;
         Files.write(file, bytes);
+        var empty = new Cache(100, policy);
         try {
-            snapshot.load(new Cache(100, policy));
+            snapshot.load(empty);
             throw new AssertionError("accepted corrupt data");
         } catch (IOException expected) {
+            assert empty.snapshot().isEmpty();
             Files.delete(file);
             Files.delete(dir);
         }

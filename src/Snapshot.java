@@ -48,19 +48,23 @@ final class Snapshot {
         try (var in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(Files.newInputStream(file))))) {
             if (in.readInt() != FORMAT) throw new IOException("snapshot format");
             int count = in.readInt();
-            if (count < 0) throw new IOException("bad item count");
+            if (count < 0 || count > cache.maxKeys()) throw new IOException("bad item count");
+            long remaining = cache.maxBytes();
             var entries = new java.util.ArrayList<Cache.Item>();
             var keys = new java.util.HashSet<String>();
             for (int i = 0; i < count; i++) {
                 String key = in.readUTF();
                 int size = in.readInt();
-                if (size < 0 || size > 196608) throw new IOException("bad value length");
+                remaining -= key.getBytes(StandardCharsets.UTF_8).length;
+                if (key.isBlank() || key.length() > 256 || size < 0 || size > 65536 || size > remaining) throw new IOException("bad value length");
                 byte[] bytes = new byte[size];
                 in.readFully(bytes);
                 long deadline = in.readLong(), hits = in.readLong();
                 if (hits < 1 || deadline < 0 || !keys.add(key)) throw new IOException("invalid entry");
-                entries.add(new Cache.Item(key, new String(bytes, StandardCharsets.UTF_8),
-                        deadline, hits));
+                remaining -= size;
+                String value = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+                if (value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) throw new IOException("bad value");
+                entries.add(new Cache.Item(key, value, deadline, hits));
             }
             if (in.read() != -1) throw new IOException("trailing snapshot data");
             cache.restore(entries);

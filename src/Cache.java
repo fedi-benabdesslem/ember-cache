@@ -116,6 +116,9 @@ final class Cache {
         return item.deadline == 0 ? -1 : Math.max(0, item.deadline - clock.getAsLong());
     }
 
+    int maxKeys() { return maxKeys; }
+    long maxBytes() { return limit; }
+
     synchronized List<Item> snapshot() {
         purge();
         return victims.ordered(items.size());

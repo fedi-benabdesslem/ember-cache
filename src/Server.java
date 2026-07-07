@@ -8,6 +8,24 @@ final class Server {
     private final String token = System.getenv().getOrDefault("EMBER_TOKEN", "");
     private final Semaphore slots = new Semaphore(256);
 
+    private static final class Progress {
+        volatile long lastReply = System.nanoTime();
+    }
+
+    private final ConcurrentHashMap<Socket, Progress> active = new ConcurrentHashMap<>();
+
+    private void closeStalled() {
+        long now = System.nanoTime();
+        active.forEach((socket, progress) -> {
+            if (now - progress.lastReply > TimeUnit.SECONDS.toNanos(60)) {
+                try {
+                    socket.close();
+                } catch (IOException ignored) {
+                }
+            }
+        });
+    }
+
     Server(Cache cache) {
         this.cache = cache;
     }
@@ -15,7 +33,9 @@ final class Server {
     void run() throws IOException {
         int port = Integer.parseInt(System.getenv().getOrDefault("PORT", "6380"));
         String host = System.getenv().getOrDefault("BIND", "127.0.0.1");
-        try (ServerSocket listener = new ServerSocket(port, 128, InetAddress.getByName(host))) {
+        try (var watchdog = Executors.newSingleThreadScheduledExecutor();
+             ServerSocket listener = new ServerSocket(port, 128, InetAddress.getByName(host))) {
+            watchdog.scheduleWithFixedDelay(this::closeStalled, 5, 5, TimeUnit.SECONDS);
             System.out.println("ember " + listener.getLocalSocketAddress());
             for (;;) {
                 Socket client = listener.accept();
@@ -26,6 +46,8 @@ final class Server {
     }
 
     private void serve(Socket socket) {
+        Progress progress = new Progress();
+        active.put(socket, progress);
         try (socket) {
             socket.setSoTimeout(60000);
             socket.setTcpNoDelay(true);
@@ -52,6 +74,7 @@ final class Server {
                     output.write(result.getBytes(StandardCharsets.UTF_8));
                     output.write('\n');
                     output.flush();
+                    progress.lastReply = System.nanoTime();
                     if (!authorized) return;
                 } else {
                     if (!frame.hasRemaining()) return;
@@ -60,6 +83,7 @@ final class Server {
             }
         } catch (IOException ignored) {
         } finally {
+            active.remove(socket);
             slots.release();
         }
     }
